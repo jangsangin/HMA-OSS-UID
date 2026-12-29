@@ -94,6 +94,9 @@ local.properties
 key.properties
 *.jks
 *.keystore
+# ...except the shared fixed signing key committed on purpose so CI branch
+# builds produce a stable, self-consistent signature (app <-> module Magic).
+!signing/shared.jks
 __pycache__/
 release-input/
 publication-output/
