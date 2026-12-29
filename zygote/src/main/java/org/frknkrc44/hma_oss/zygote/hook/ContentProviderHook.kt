@@ -3,6 +3,7 @@ package org.frknkrc44.hma_oss.zygote.hook
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
 import android.provider.Settings
 import icu.nullptr.hidemyapplist.common.Constants
@@ -31,6 +32,7 @@ class ContentProviderHook : IFrameworkHook {
         const val SHARED_DATA_DATABASE = "database"
         const val SHARED_DATA_ORIG_PROJ = "origProj"
         const val SHARED_DATA_METHOD = "method"
+        const val SHARED_DATA_UID = "uid"
 
         val validCallMethods = arrayOf("GET", "LIST")
         val validDBs = arrayOf(
@@ -178,6 +180,7 @@ class ContentProviderHook : IFrameworkHook {
                     hookData.sharedData[SHARED_DATA_METHOD] = method
                     hookData.sharedData[SHARED_DATA_DATABASE] = database
                     hookData.sharedData[KEY_NAME] = name
+                    hookData.sharedData[SHARED_DATA_UID] = Binder.getCallingUid()
                 },
                 hookAfter = hookAfter@{ _, _, hookData ->
                     val caller = hookData.sharedData[SHARED_DATA_CALLER] as String
@@ -204,7 +207,8 @@ class ContentProviderHook : IFrameworkHook {
                                 name == DEBUG_PACKAGE_SETTING &&
                                 returnVal != null && realValue != null
                             ) {
-                                val filtered = filterHiddenFromPackageList(caller, realValue)
+                                val callingUid = hookData.sharedData[SHARED_DATA_UID] as? Int
+                                val filtered = filterHiddenFromPackageList(callingUid, realValue)
                                 if (filtered != realValue) {
                                     logD(TAG) { "@spoofSettings CALL debug_package filtered for $caller" }
                                     (Bundle(returnVal)).apply {
@@ -251,15 +255,22 @@ class ContentProviderHook : IFrameworkHook {
         }
     }
 
-    private fun filterHiddenFromPackageList(caller: String, value: String): String {
+    private fun filterHiddenFromPackageList(callingUid: Int?, value: String): String {
         if (value.isEmpty()) return value
 
-        // The value is a comma-separated list of package names; drop any entry
-        // whose package is hidden from this caller so the list stays consistent
-        // with PackageManager visibility.
+        val callingApps = callingUid?.let { getPackagesForUidLocal(it) } ?: getPackagesForUidLocal()
+
+        // The value is a comma-separated list of package names. Drop any entry
+        // hidden from this caller using the SAME decision PackageManager hiding
+        // uses (UID cache path + per-caller shouldHide), so the list stays
+        // consistent with the PackageManager view and no mismatch surfaces.
         return value.split(',').filter { entry ->
             val pkg = entry.trim().substringBefore('/').substringBefore(':')
-            pkg.isEmpty() || !service.shouldHide(caller, pkg)
+            if (pkg.isEmpty()) return@filter true
+
+            val hidden = (callingUid != null && dataHolder.shouldHideFromUid(callingUid, pkg) == true) ||
+                    callingApps.any { service.shouldHide(it, pkg) }
+            !hidden
         }.joinToString(",")
     }
 
