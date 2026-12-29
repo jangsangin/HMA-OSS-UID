@@ -62,6 +62,13 @@ jobs:
           ./gradlew :app:assemble
           echo "translatorsJson=$(find app/build/generated -name translators.json -print -quit)" >> $GITHUB_OUTPUT
 
+      - name: Upload manager APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: manager-app-apk
+          path: "app/build/outputs/apk/*/*.apk"
+          if-no-files-found: error
+
       - name: Upload APK mappings
         uses: actions/upload-artifact@v7
         with:
