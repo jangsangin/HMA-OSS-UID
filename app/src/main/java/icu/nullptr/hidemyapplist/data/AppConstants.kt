@@ -21,4 +21,6 @@ object AppConstants {
     const val APP_CONFIG_MODE_SINGLE = 0
     const val APP_CONFIG_MODE_BULK_CONFIG = 1
     const val APP_CONFIG_MODE_DEFAULT_CONFIG = 2
+
+    const val UPDATE_CHECK_URL = "https://api.github.com/repos/jangsangin/HMA-OSS-UID/releases/latest"
 }
