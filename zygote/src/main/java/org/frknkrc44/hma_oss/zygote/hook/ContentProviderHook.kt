@@ -22,6 +22,11 @@ class ContentProviderHook : IFrameworkHook {
         const val KEY_NAME = "name"
         const val KEY_VALUE = "value"
 
+        // ColorOS/Oplus records a plaintext, zero-permission-readable list of
+        // (side-)loaded package names here; hidden packages must be stripped so
+        // it does not contradict the PackageManager view.
+        const val DEBUG_PACKAGE_SETTING = "debug_package"
+
         const val SHARED_DATA_CALLER = "caller"
         const val SHARED_DATA_DATABASE = "database"
         const val SHARED_DATA_ORIG_PROJ = "origProj"
@@ -146,7 +151,7 @@ class ContentProviderHook : IFrameworkHook {
                 "call",
                 hookBefore = hookBefore@{ _, frame, hookData ->
                     val caller = getPackagesForUidLocal().firstOrNull {
-                        service.isAnySettingsReplacementsEnabled(it)
+                        service.isAnySettingsReplacementsEnabled(it) || service.isHookEnabled(it)
                     } ?: return@hookBefore hookData.doSkipAfter()
 
                     val args = frame.dumpArgs()
@@ -195,6 +200,20 @@ class ContentProviderHook : IFrameworkHook {
                                 }
 
                                 service.increaseSettingsFilterCount(caller)
+                            } else if (method == "GET_secure" &&
+                                name == DEBUG_PACKAGE_SETTING &&
+                                returnVal != null && realValue != null
+                            ) {
+                                val filtered = filterHiddenFromPackageList(caller, realValue)
+                                if (filtered != realValue) {
+                                    logD(TAG) { "@spoofSettings CALL debug_package filtered for $caller" }
+                                    (Bundle(returnVal)).apply {
+                                        putString(Settings.NameValueTable.VALUE, filtered)
+                                        hookData.result = this
+                                    }
+
+                                    service.increaseSettingsFilterCount(caller)
+                                }
                             }
                         }
                         "LIST_global", "LIST_secure", "LIST_system" -> {
@@ -230,6 +249,18 @@ class ContentProviderHook : IFrameworkHook {
                 }
             )
         }
+    }
+
+    private fun filterHiddenFromPackageList(caller: String, value: String): String {
+        if (value.isEmpty()) return value
+
+        // The value is a comma-separated list of package names; drop any entry
+        // whose package is hidden from this caller so the list stays consistent
+        // with PackageManager visibility.
+        return value.split(',').filter { entry ->
+            val pkg = entry.trim().substringBefore('/').substringBefore(':')
+            pkg.isEmpty() || !service.shouldHide(caller, pkg)
+        }.joinToString(",")
     }
 
     private fun findCallRequestIsCorrect(arg: String) = arg.split('_').let {
