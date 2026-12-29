@@ -205,19 +205,20 @@ class ContentProviderHook : IFrameworkHook {
                                 service.increaseSettingsFilterCount(caller)
                             } else if (method == "GET_secure" &&
                                 name == DEBUG_PACKAGE_SETTING &&
-                                returnVal != null && realValue != null
+                                returnVal != null && !realValue.isNullOrEmpty()
                             ) {
-                                val callingUid = hookData.sharedData[SHARED_DATA_UID] as? Int
-                                val filtered = filterHiddenFromPackageList(callingUid, realValue)
-                                if (filtered != realValue) {
-                                    logD(TAG) { "@spoofSettings CALL debug_package filtered for $caller" }
-                                    (Bundle(returnVal)).apply {
-                                        putString(Settings.NameValueTable.VALUE, filtered)
-                                        hookData.result = this
-                                    }
-
-                                    service.increaseSettingsFilterCount(caller)
+                                // debug_package is an Oplus/ColorOS leak of the (side-)loaded
+                                // package list that PackageManager-level hiding does not cover.
+                                // Blank it entirely for scoped callers so it can never contradict
+                                // the PackageManager view (matches upstream's debug_package preset),
+                                // including packages hidden only by the native UID filter.
+                                logD(TAG) { "@spoofSettings CALL debug_package blanked for $caller" }
+                                (Bundle(returnVal)).apply {
+                                    putString(Settings.NameValueTable.VALUE, "")
+                                    hookData.result = this
                                 }
+
+                                service.increaseSettingsFilterCount(caller)
                             }
                         }
                         "LIST_global", "LIST_secure", "LIST_system" -> {
@@ -253,25 +254,6 @@ class ContentProviderHook : IFrameworkHook {
                 }
             )
         }
-    }
-
-    private fun filterHiddenFromPackageList(callingUid: Int?, value: String): String {
-        if (value.isEmpty()) return value
-
-        val callingApps = callingUid?.let { getPackagesForUidLocal(it) } ?: getPackagesForUidLocal()
-
-        // The value is a comma-separated list of package names. Drop any entry
-        // hidden from this caller using the SAME decision PackageManager hiding
-        // uses (UID cache path + per-caller shouldHide), so the list stays
-        // consistent with the PackageManager view and no mismatch surfaces.
-        return value.split(',').filter { entry ->
-            val pkg = entry.trim().substringBefore('/').substringBefore(':')
-            if (pkg.isEmpty()) return@filter true
-
-            val hidden = (callingUid != null && dataHolder.shouldHideFromUid(callingUid, pkg) == true) ||
-                    callingApps.any { service.shouldHide(it, pkg) }
-            !hidden
-        }.joinToString(",")
     }
 
     private fun findCallRequestIsCorrect(arg: String) = arg.split('_').let {
