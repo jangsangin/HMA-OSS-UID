@@ -122,15 +122,15 @@ abstract class InstallerHookTargetBase : IFrameworkHook {
                 }
 
                 if (shouldHide) {
-                    // DISABLED: throwing "Missing existing base package" here hides
-                    // hidden packages from PackageInstaller session validation, but
-                    // Duck Detector (Build 1310+) flags the resulting behavior as a
-                    // "Package Manager validation bypass" (LSPosed card). The native
-                    // UID filter is expected to cover this visibility surface, so the
-                    // throw is left off to avoid the detectable signature.
-                    // val exception = createMissingBasePackageException() ?: return@hookBefore
-                    // service.increasePMFilterCount(callingUid)
-                    // hookData.throwable = exception
+                    // Re-enabled: throwing here hides packages from the PackageInstaller
+                    // session-validation probe (Dangerous Apps goes clean). Disabling it
+                    // did NOT clear the LSPosed "validation bypass" yellow card, which is
+                    // a generic system_server / ColorOS user-action-path anomaly unrelated
+                    // to this hook, so keeping the throw (yellow) is better than dropping
+                    // it (red: packages exposed).
+                    val exception = createMissingBasePackageException() ?: return@hookBefore
+                    service.increasePMFilterCount(callingUid)
+                    hookData.throwable = exception
                 }
             }
         }
