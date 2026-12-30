@@ -114,16 +114,37 @@ tasks.register("clean", Delete::class) {
 }
 
 fun Project.createProvidedSigningConfig(android: CommonExtension): ApkSigningConfig? {
-    val keystorePath = localProperties.getProperty("fileDir") ?: return null
+    val keystorePath = localProperties.getProperty("fileDir")
+    if (keystorePath != null) {
+        logger.lifecycle("Using provided signing key")
 
-    logger.lifecycle("Using provided signing key")
-
-    return android.signingConfigs.create("config").apply {
-        storeFile = file(keystorePath)
-        storePassword = localProperties.getProperty("storePassword")
-        keyAlias = localProperties.getProperty("keyAlias")
-        keyPassword = localProperties.getProperty("keyPassword")
+        return android.signingConfigs.create("config").apply {
+            storeFile = file(keystorePath)
+            storePassword = localProperties.getProperty("storePassword")
+            keyAlias = localProperties.getProperty("keyAlias")
+            keyPassword = localProperties.getProperty("keyPassword")
+        }
     }
+
+    // Fall back to a fixed keystore committed in the repo so every build (CI
+    // builds with no injected secret included) signs the app and the module
+    // with the SAME stable key. This keeps the manager APK signature and the
+    // module's embedded Magic certificate consistent across builds, so updates
+    // install over each other without a signature-mismatch reinstall. It is not
+    // a secret: it only self-signs this personal module.
+    val sharedKeystore = rootProject.file("signing/shared.jks")
+    if (sharedKeystore.exists()) {
+        logger.lifecycle("Using shared repo signing key")
+
+        return android.signingConfigs.create("config").apply {
+            storeFile = sharedKeystore
+            storePassword = "hmaoss"
+            keyAlias = "hmaoss"
+            keyPassword = "hmaoss"
+        }
+    }
+
+    return null
 }
 
 private fun CommonExtension.applySharedAndroidConfig() {

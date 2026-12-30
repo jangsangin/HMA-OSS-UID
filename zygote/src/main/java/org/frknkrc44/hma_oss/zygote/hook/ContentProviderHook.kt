@@ -27,6 +27,12 @@ class ContentProviderHook : IFrameworkHook {
         const val SHARED_DATA_ORIG_PROJ = "origProj"
         const val SHARED_DATA_METHOD = "method"
 
+        // Oplus/ColorOS leaks the (side-)loaded package list through this secure
+        // setting; blank it for scoped callers so it never contradicts the
+        // PackageManager view (the DeveloperOptionsPreset only covers apps that
+        // explicitly enable it).
+        const val DEBUG_PACKAGE_SETTING = "debug_package"
+
         val validCallMethods = arrayOf("GET", "LIST")
         val validDBs = arrayOf(
             Constants.SETTINGS_GLOBAL,
@@ -146,7 +152,7 @@ class ContentProviderHook : IFrameworkHook {
                 "call",
                 hookBefore = hookBefore@{ _, frame, hookData ->
                     val caller = getPackagesForUidLocal().firstOrNull {
-                        service.isAnySettingsReplacementsEnabled(it)
+                        service.isAnySettingsReplacementsEnabled(it) || service.isHookEnabled(it)
                     } ?: return@hookBefore hookData.doSkipAfter()
 
                     val args = frame.dumpArgs()
@@ -191,6 +197,20 @@ class ContentProviderHook : IFrameworkHook {
                                 logD(TAG) { "@spoofSettings CALL $name in $database replaced for $caller" }
                                 (Bundle(returnVal)).apply {
                                     putString(Settings.NameValueTable.VALUE, replacement.value)
+                                    hookData.result = this
+                                }
+
+                                service.increaseSettingsFilterCount(caller)
+                            } else if (method == "GET_secure" &&
+                                name == DEBUG_PACKAGE_SETTING &&
+                                returnVal != null && !realValue.isNullOrEmpty()
+                            ) {
+                                // Blank the whole debug_package value for scoped callers so it
+                                // can never contradict the PackageManager view, regardless of
+                                // which layer (shouldHide or the native UID filter) hid a package.
+                                logD(TAG) { "@spoofSettings CALL debug_package blanked for $caller" }
+                                (Bundle(returnVal)).apply {
+                                    putString(Settings.NameValueTable.VALUE, "")
                                     hookData.result = this
                                 }
 
