@@ -78,7 +78,7 @@ jobs:
       - name: Build module
         id: buildModule
         run: |
-          ./gradlew :zygote:assemble
+          ./gradlew :zygote:assemble -PincludeManagerInModule=true
           echo "releaseName=$(ls zygote/build/outputs/magisk/release/*.zip | awk -F '(/|.zip)' '{print $6}')" >> $GITHUB_OUTPUT
           echo "debugName=$(ls zygote/build/outputs/magisk/debug/*.zip | awk -F '(/|.zip)' '{print $6}')" >> $GITHUB_OUTPUT
           echo "releaseFile=$(ls zygote/build/outputs/magisk/release/*.zip)" >> $GITHUB_OUTPUT
